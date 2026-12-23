@@ -1,4 +1,4 @@
-name: Build OpenWrt 25.12.6 for JDCloud RE-CS-02
+name: Build OpenWrt 25.12.7 for JDCloud RE-CS-02
 on:
   workflow_dispatch:
   push:
@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: openwrt/openwrt
-          ref: 64900e756efa667774214f9c6b17c113222e01f7
+          ref: 9b2171e9c4934faed2e074f9075c26686b55b505
           path: official
       - name: Install OpenWrt build dependencies
         run: |
@@ -126,7 +126,7 @@ jobs:
           (cd candidate && sha256sum *.bin) > candidate/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: re-cs-02-openwrt-25.12.6-sysupgrade-candidate
+          name: re-cs-02-openwrt-25.12.7-sysupgrade-candidate
           path: candidate/
           if-no-files-found: error
 
