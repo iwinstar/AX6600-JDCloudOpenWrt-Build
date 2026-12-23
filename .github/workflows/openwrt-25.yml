@@ -69,7 +69,7 @@ jobs:
           mkdir candidate
           python3 scripts/check-sysupgrade.py "$image" | tee candidate/PREFLIGHT.json
           official/staging_dir/host/bin/fwtool -q -i candidate/METADATA.json "$image"
-          python3 -c 'import json; metadata = json.load(open("candidate/METADATA.json")); assert "jdcloud,re-cs-02" in metadata["supported_devices"]; assert metadata["version"]["version"] == "25.12.6"'
+          python3 -c 'import json; metadata = json.load(open("candidate/METADATA.json")); assert "jdcloud,re-cs-02" in metadata["supported_devices"]; assert metadata["version"]["version"] == "25.12.7"'
           tar -xOf "$image" sysupgrade-jdcloud_re-cs-02/kernel > "$RUNNER_TEMP/kernel.itb"
           tar -xOf "$image" sysupgrade-jdcloud_re-cs-02/root > "$RUNNER_TEMP/root.squashfs"
           unsquashfs -s "$RUNNER_TEMP/root.squashfs" > candidate/SQUASHFS.txt
