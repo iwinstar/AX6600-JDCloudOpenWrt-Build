@@ -14,21 +14,24 @@ on:
   push:
     branches: [main]
     paths:
-      - '.github/workflows/nss-test.yml'
+      - '.github/workflows/openwrt.yml'
       - 'scripts/stage-nss.py'
       - 'scripts/build-cache.py'
       - 'patches/**'
       - 'config/**'
+      - 'package/**'
 permissions:
   contents: read
 jobs:
   openwrt:
-    name: Find latest OpenWrt tag
+    name: Find latest upstream versions
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.openwrt.outputs.tag }}
       version: ${{ steps.openwrt.outputs.version }}
       sha: ${{ steps.openwrt.outputs.sha }}
+      singbox_version: ${{ steps.singbox.outputs.version }}
+      singbox_hash: ${{ steps.singbox.outputs.hash }}
     steps:
       - name: Get latest OpenWrt tag
         id: openwrt
@@ -44,6 +47,19 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Get latest stable sing-box release
+        id: singbox
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release="$(gh api repos/SagerNet/sing-box/releases/latest)"
+          version="$(jq -r '.tag_name | ltrimstr("v")' <<< "$release")"
+          hash="$(jq -r --arg name "sing-box-$version-linux-arm64-musl.tar.gz" '.assets[] | select(.name == $name) | .digest | ltrimstr("sha256:")' <<< "$release")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
   emmc-candidate:
     needs: openwrt
     name: RE-CS-02 ${{ matrix.variant }}
@@ -78,6 +94,10 @@ jobs:
         with:
           repository: domi521/luci-app-athena-led-JS
           path: athena-reference
+      - uses: actions/checkout@v7
+        with:
+          repository: immortalwrt/homeproxy
+          path: homeproxy-reference
       - name: Install OpenWrt build dependencies
         run: |
           sudo apt-get update
@@ -113,6 +133,12 @@ jobs:
           sed -i 's/@HAS_LUAJIT_ARCH @!riscv64/@HAS_LUAJIT_ARCH/' feeds/packages/lang/lua/luajit/Makefile
           grep -qF 'DEPENDS:=@HAS_LUAJIT_ARCH' feeds/packages/lang/lua/luajit/Makefile
           if grep -q '@!riscv64' feeds/packages/lang/lua/luajit/Makefile; then exit 1; fi
+          # Replace the feed's sing-box with the official release binary.
+          rm -rf package/feeds/packages/sing-box
+          cp -a ../package/sing-box package/custom/
+          sed -i 's/@VERSION@/${{ needs.openwrt.outputs.singbox_version }}/; s/@HASH@/${{ needs.openwrt.outputs.singbox_hash }}/' package/custom/sing-box/Makefile
+          mkdir package/custom/luci-app-homeproxy
+          cp -a ../homeproxy-reference/{Makefile,htdocs,po,root} package/custom/luci-app-homeproxy/
           cat ../config/jdcloud-re-cs-02-common.config \
             "../config/jdcloud-re-cs-02-${{ matrix.variant }}.config" > .config
           cp .config .config.requested
@@ -226,7 +252,7 @@ jobs:
           unsquashfs -ll "$RUNNER_TEMP/root.squashfs" > candidate/ROOTFS-FILES.txt
           rootdir="$RUNNER_TEMP/rootfs-check"
           unsquashfs -d "$rootdir" "$RUNNER_TEMP/root.squashfs" \
-            usr/sbin lib/modules lib/firmware etc/modules.d etc/modules-boot.d
+            usr/bin usr/sbin lib/modules lib/firmware etc/modules.d etc/modules-boot.d
           test -x "$rootdir/usr/sbin/mkfs.f2fs"
           test -x "$rootdir/usr/sbin/fsck.f2fs"
           modules=("$rootdir"/lib/modules/*/f2fs.ko)
@@ -264,6 +290,11 @@ jobs:
           for feed in base luci packages routing telephony video; do
             grep -qxF "https://downloads.openwrt.org/releases/${{ needs.openwrt.outputs.version }}/packages/aarch64_cortex-a53/$feed/packages.adb" candidate/APK-REPOSITORIES.txt
           done
+          file "$rootdir/usr/bin/sing-box" | grep -q 'ELF 64-bit.*aarch64'
+          test -x "$rootdir/usr/bin/sing-box"
+          grep -q 'etc/init.d/homeproxy' candidate/ROOTFS-FILES.txt
+          echo '${{ needs.openwrt.outputs.singbox_version }}' > candidate/sing-box-version.txt
+          git -C homeproxy-reference rev-parse HEAD > candidate/homeproxy-commit.txt
           unsquashfs -cat "$RUNNER_TEMP/root.squashfs" usr/sbin/athena-led > "$RUNNER_TEMP/athena-led"
           echo "9f9c2c678137384945f4b58a62f001845f1ae3f5d1abee8f2528c1e28d4c0e4f  $RUNNER_TEMP/athena-led" | sha256sum -c -
           unsquashfs -cat "$RUNNER_TEMP/root.squashfs" www/luci-static/resources/view/athena_led.js > /dev/null
@@ -309,12 +340,12 @@ jobs:
               "candidate/openwrt-${{ needs.openwrt.outputs.version }}-jdcloud-re-cs-02-${{ matrix.variant }}-$kind.bin"
           done
           (cd candidate && sha256sum *.bin) > candidate/SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: re-cs-02-openwrt-${{ needs.openwrt.outputs.version }}-${{ matrix.variant }}
           path: candidate/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: re-cs-02-${{ matrix.variant }}-diagnostics

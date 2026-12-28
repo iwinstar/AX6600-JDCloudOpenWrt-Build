@@ -11,7 +11,7 @@ For the **RE-CS-02**, eMMC. The source uses **OpenWrt 25.12.7**, which has not b
 | **Standard** | No NSS/ECM flow acceleration; general use |
 | **NSS** | Adds Qualcomm NSS/ECM |
 
-The firmware has the Athena LED screen and base USB drivers. It has no web terminal or USB modem support.
+The firmware has HomeProxy (with sing-box), the Athena LED screen and base USB drivers. It has no web terminal or USB modem support.
 The older [R5 release](https://github.com/iwinstar/AX6600-JDCloudOpenWrt-Build/releases/tag/v25.12.6-jdcloud-r5) (25.12.6) still includes both.
 [Changes and test status](RELEASE-NOTES.md).
 

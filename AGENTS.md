@@ -10,6 +10,7 @@
 - Software Flow Offloading was enabled by hand in an earlier test: lower CPU0 load, no proven throughput gain. It is not an image default.
 - NSS offload of Ethernet WAN was seen on an earlier NSS build; not retested on 25.12.7.
 - The owner no longer uses the RM502Q-AE. Do not add USB modem drivers, dialers or tools unless asked.
+- HomeProxy comes from immortalwrt/homeproxy; sing-box is the latest stable SagerNet release binary (package/sing-box), not compiled and not from the feed.
 - Keep the image/FIT/F2FS/LED/APK checks in the workflow. Factory images are unverified with the modded U-Boot; normal upgrades use sysupgrade.
 - Use caches when suitable; do not default to clean builds. A successful build or release is separate from a router test.
 - Keep README and release text short, in plain English. State changes and known limits accurately.
