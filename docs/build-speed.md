@@ -1,25 +1,25 @@
-# Build nhanh cho RE-CS-02
+# Faster builds for RE-CS-02
 
-Workflow `nss-test.yml` có ba lựa chọn trong **Actions → Build RE-CS-02 Standard and NSS test on OpenWrt 25.12.6 → Run workflow**:
+**Actions → Build and release RE-CS-02 on OpenWrt 25.12.7 → Run workflow** offers:
 
-- `variant: both`: build Standard và NSS song song (mặc định khi push).
-- `variant: standard` hoặc `nss`: chỉ build bản đang cần thử.
-- `clean_build: true`: bỏ qua khôi phục/lưu tất cả cache của lần chạy này. Ccache vẫn được bật nhưng bắt đầu trống. Cache cũ không bị xóa.
+- `variant: both`: builds Standard and NSS in parallel (the default on push).
+- `variant: standard` or `nss`: builds only that variant.
+- `clean_build: true`: skips restoring and saving all caches for this run. Ccache stays on but starts empty. Old caches are kept.
 
-## Cache được lưu
+## What is cached
 
-1. `official/dl`: nguồn tải về dùng chung giữa hai bản. OpenWrt tiếp tục kiểm tra mã băm nguồn theo recipe.
-2. `official/.ccache`: cache trình biên dịch riêng cho từng bản, giới hạn 1 GiB/bản để hạn chế dung lượng. Lưu snapshot mới sau mỗi lần biên dịch thành công.
-3. `build_dir/host`, `build_dir/toolchain-*`, `staging_dir/host`, `staging_dir/toolchain-*`: công cụ host và toolchain, chỉ phục hồi khi khóa khớp hoàn toàn. Không phục hồi kernel, rootfs hay package target đã build.
+1. `official/dl`: downloaded sources, shared by both variants. OpenWrt still verifies source hashes.
+2. `official/.ccache`: compiler cache per variant, limited to 1 GiB each. A new snapshot is saved after each successful compile.
+3. `build_dir/host`, `build_dir/toolchain-*`, `staging_dir/host`, `staging_dir/toolchain-*`: host tools and toolchain, restored only on an exact key match. Built kernel, rootfs and target packages are not restored.
 
-Khóa toolchain gồm nội dung tools/toolchain/include/scripts/config/target, các Makefile gốc, cấu hình đã resolve (trừ nhóm package/LuCI/default/version), phiên bản runner image, danh sách phiên bản package trên host, gcc/libc/Python trên host, kiến trúc và đường dẫn workspace. Các symbol được package chọn mà ảnh hưởng toolchain vẫn được tính. Hai bản luôn dùng khóa riêng.
+The toolchain key covers tools/toolchain/include/scripts/config/target, the top Makefiles, the resolved config (except package/LuCI/default/version symbols), the runner image version, host package versions, host gcc/libc/Python, architecture and workspace path. Symbols selected by packages that affect the toolchain are still included. The two variants always use separate keys.
 
-Nguồn có mtime cố định theo commit OpenWrt để checkout mới không khiến Make biên dịch lại toolchain chỉ vì thời gian file đổi. Không sửa stamp hoặc bỏ qua kiểm tra dependency. Nội dung script tạo khóa cũng được hash, nên khi đổi thuật toán cache sẽ tự được tạo lại. Khi đổi danh sách thư mục cache, tăng phiên bản tiền tố `toolchain-v1` trong cả bước restore/save.
+Source mtimes are fixed to the OpenWrt commit time so a fresh checkout does not make Make rebuild the toolchain. No stamps are edited and no dependency checks are skipped. The key script itself is hashed. If you change the cached directories, bump the `toolchain-v1` prefix in both restore and save steps.
 
-Cache được lưu khi bước biên dịch thành công, kể cả nếu kiểm tra firmware sau đó thất bại; chỉ dữ liệu build được lưu, không tự phát hành firmware. GitHub có thể loại bỏ cache cũ khi hết dung lượng hoặc lâu không sử dụng. Cache miss luôn có thể build lại từ nguồn.
+Caches are saved when the compile step succeeds, even if later firmware checks fail. A release is published only if every job succeeds. GitHub may evict old caches; a cache miss always rebuilds from source.
 
-## Đo hiệu quả
+## Measuring
 
-Mở phần Summary của từng job để xem thời gian bước biên dịch, tổng thời gian đến bước báo cáo, trạng thái cache và thống kê ccache. Tổng thời gian bao gồm tải/lưu cache và các kiểm tra; thời gian chờ runner không được tính. Lần đầu tạo cache có thể lâu hơn. So sánh cùng bản, cùng commit và runner image giữa một lần `clean_build=true` và một lần có cache; không coi thời gian Standard và NSS là tương đương.
+Each job's Summary shows compile time, time up to the report, cache status and ccache statistics. Queue time is not counted. A first run that fills the cache may be slower. Compare the same variant, commit and runner image between a `clean_build=true` run and a cached run.
 
-Khi chỉ đổi giao diện ứng dụng, package hoặc thiết lập mặc định, chạy riêng bản cần thử. Khi chuẩn bị phát hành, dùng build sạch để đối chiếu nếu cần. Kết quả vẫn nằm trong Actions artifacts, chờ xác nhận thử nghiệm trước khi đưa lên Release.
+When you change only apps, packages or defaults, build just the variant you need. Every successful run on `main` publishes a pre-release, so test it on the router before relying on it.

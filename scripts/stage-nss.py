@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import sys
 
-stable, libwrt, custom = map(Path, sys.argv[1:])
+stable, libwrt = map(Path, sys.argv[1:])
 target = Path('target/linux/qualcommax')
 # Preserve stable target defaults. NSS packages are selected explicitly in config.
 stable_target = (stable / target / 'Makefile').read_text()
@@ -55,9 +55,4 @@ dts.write_text(dts.read_text() + """
 	bootargs-append = " root=PARTLABEL=rootfs rootwait";
 };
 """)
-
-files = stable / 'files'
-files.mkdir(exist_ok=True)
-shutil.copytree(custom / 'files', files, dirs_exist_ok=True)
-shutil.copytree(custom / 'nss-files', files, dirs_exist_ok=True)
 print('Staged LiBwrt NSS hardware layer on the pinned OpenWrt stable source')

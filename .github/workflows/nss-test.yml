@@ -1,14 +1,14 @@
-name: Build RE-CS-02 Standard and NSS test on OpenWrt 25.12.6
+name: OpenWRT
 on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'Bản cần build'
+        description: 'Variant to build'
         type: choice
         options: [both, standard, nss]
         default: both
       clean_build:
-        description: 'Build sạch: không khôi phục hoặc lưu cache'
+        description: 'Clean build: do not restore or save caches'
         type: boolean
         default: false
   push:
@@ -17,20 +17,41 @@ on:
       - '.github/workflows/nss-test.yml'
       - 'scripts/stage-nss.py'
       - 'scripts/build-cache.py'
-      - 'files/**'
       - 'patches/**'
       - 'config/**'
-      - 'nss-files/**'
 permissions:
   contents: read
 jobs:
+  openwrt:
+    name: Find latest OpenWrt tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.openwrt.outputs.tag }}
+      version: ${{ steps.openwrt.outputs.version }}
+      sha: ${{ steps.openwrt.outputs.sha }}
+    steps:
+      - name: Get latest OpenWrt tag
+        id: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=https://github.com/openwrt/openwrt
+          tag=$(git ls-remote --tags --refs "$repo" 'v25.12.*' \
+            | sed 's#.*refs/tags/##' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -V | tail -n1)
+          sha=$(git ls-remote --tags "$repo" "$tag" "$tag^{}" | tail -n1 | cut -f1)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
   emmc-candidate:
+    needs: openwrt
     name: RE-CS-02 ${{ matrix.variant }}
     strategy:
       fail-fast: false
       matrix:
         variant: ${{ fromJSON(github.event_name != 'workflow_dispatch' && '["standard","nss"]' || inputs.variant == 'standard' && '["standard"]' || inputs.variant == 'nss' && '["nss"]' || '["standard","nss"]') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
       CCACHE_DIR: ${{ github.workspace }}/official/.ccache
@@ -42,26 +63,20 @@ jobs:
     steps:
       - name: Start timing
         run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: openwrt/openwrt
-          ref: 64900e756efa667774214f9c6b17c113222e01f7
+          ref: ${{ needs.openwrt.outputs.sha }}
           path: official
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: LiBwrt/LibWrt
-          ref: 96a0ec8a427909c4d9ef112641b36bcc0728fa43
+          ref: 25.12-nss
           path: nss-reference
-      - uses: actions/checkout@v4
-        with:
-          repository: jerrykuku/luci-theme-argon
-          ref: c6d63bd68aa9272e40c35cee5e615f45cc1e4eb0
-          path: official/package/custom/luci-theme-argon
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: domi521/luci-app-athena-led-JS
-          ref: 40650c406596e67a1ad863f74fc1cf302ceebaf4
           path: athena-reference
       - name: Install OpenWrt build dependencies
         run: |
@@ -71,14 +86,12 @@ jobs:
         working-directory: official
         run: |
           if [ "${{ matrix.variant }}" = nss ]; then
-            python3 ../scripts/stage-nss.py . ../nss-reference ..
+            python3 ../scripts/stage-nss.py . ../nss-reference
           else
             git apply --check ../patches/re-cs-02.patch
             git apply ../patches/re-cs-02.patch
-            mkdir -p files
-            cp -a ../files/. files/
-            cp -a ../nss-files/. files/
           fi
+          mkdir -p package/custom
           cp -a ../athena-reference/luci-app-athena-led package/custom/
           # Preserve the pinned prebuilt ELF so its packaged SHA-256 remains verifiable.
           sed -i '/^include.*feeds\/luci\/luci.mk/i RSTRIP:=:' package/custom/luci-app-athena-led/Makefile
@@ -87,7 +100,7 @@ jobs:
           chmod 0755 package/custom/luci-app-athena-led/root/etc/init.d/athena_led
           echo '9f9c2c678137384945f4b58a62f001845f1ae3f5d1abee8f2528c1e28d4c0e4f  package/custom/luci-app-athena-led/root/usr/sbin/athena-led' | sha256sum -c -
           if [ "${{ matrix.variant }}" = nss ]; then
-            printf '\nsrc-git nss_packages https://github.com/laipeng668/nss-packages.git^c425674d8feab34a3dc8045f9f4f4890d8fb6ca9\n' >> feeds.conf.default
+            printf '\nsrc-git nss_packages https://github.com/laipeng668/nss-packages.git;NSS-LibWrt\n' >> feeds.conf.default
           fi
           ./scripts/feeds update -a
           ./scripts/feeds install -a
@@ -95,6 +108,11 @@ jobs:
           # Select the default headless provider explicitly. This app remains unselected.
           sed -i 's/+weechat /+weechat-minimal /' feeds/luci/applications/luci-app-weechat/Makefile
           grep -qF '+weechat-minimal ' feeds/luci/applications/luci-app-weechat/Makefile
+          # Pinned packages feed excludes luajit on riscv64; with the luajit2 provider this
+          # forms a Kconfig cycle. The exclusion does not apply to this aarch64 target.
+          sed -i 's/@HAS_LUAJIT_ARCH @!riscv64/@HAS_LUAJIT_ARCH/' feeds/packages/lang/lua/luajit/Makefile
+          grep -qF 'DEPENDS:=@HAS_LUAJIT_ARCH' feeds/packages/lang/lua/luajit/Makefile
+          if grep -q '@!riscv64' feeds/packages/lang/lua/luajit/Makefile; then exit 1; fi
           cat ../config/jdcloud-re-cs-02-common.config \
             "../config/jdcloud-re-cs-02-${{ matrix.variant }}.config" > .config
           cp .config .config.requested
@@ -115,7 +133,7 @@ jobs:
       - name: Restore downloaded sources
         id: downloads
         if: ${{ !inputs.clean_build }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: official/dl
           key: sources-v1-${{ runner.os }}-${{ hashFiles('official/.config', 'official/feeds.conf.default', 'official/feeds/*/index') }}-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -124,7 +142,7 @@ jobs:
       - name: Restore compiler cache
         id: ccache
         if: ${{ !inputs.clean_build }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: official/.ccache
           key: ccache-v1-${{ runner.os }}-${{ matrix.variant }}-${{ steps.cache-key.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -134,7 +152,7 @@ jobs:
       - name: Restore exact toolchain and host tools
         id: toolchain
         if: ${{ !inputs.clean_build }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             official/build_dir/host
@@ -158,19 +176,19 @@ jobs:
           exit "$status"
       - name: Save downloaded sources
         if: ${{ !cancelled() && !inputs.clean_build && steps.build.outcome == 'success' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: official/dl
           key: ${{ steps.downloads.outputs.cache-primary-key }}
       - name: Save compiler cache
         if: ${{ !cancelled() && !inputs.clean_build && steps.build.outcome == 'success' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: official/.ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
       - name: Save toolchain and host tools
         if: ${{ !cancelled() && !inputs.clean_build && steps.build.outcome == 'success' && steps.toolchain.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             official/build_dir/host
@@ -197,7 +215,7 @@ jobs:
           fi
           python3 scripts/check-sysupgrade.py "$image" | tee candidate/PREFLIGHT.json
           official/staging_dir/host/bin/fwtool -q -i candidate/METADATA.json "$image"
-          python3 -c 'import json; metadata = json.load(open("candidate/METADATA.json")); assert "jdcloud,re-cs-02" in metadata["supported_devices"]; assert metadata["version"]["version"] == "25.12.6"'
+          python3 -c 'import json; metadata = json.load(open("candidate/METADATA.json")); assert "jdcloud,re-cs-02" in metadata["supported_devices"]; assert metadata["version"]["version"] == "${{ needs.openwrt.outputs.version }}"'
           tar -xOf "$image" sysupgrade-jdcloud_re-cs-02/kernel > "$RUNNER_TEMP/kernel.itb"
           tar -xOf "$image" sysupgrade-jdcloud_re-cs-02/root > "$RUNNER_TEMP/root.squashfs"
           unsquashfs -s "$RUNNER_TEMP/root.squashfs" > candidate/SQUASHFS.txt
@@ -238,19 +256,13 @@ jobs:
             test ! -e "$rootdir/lib/firmware/qca-nss0-retail.bin"
             test -z "$(find "$rootdir/lib/modules" -name ecm.ko)"
           fi
-          unsquashfs -cat "$RUNNER_TEMP/root.squashfs" etc/uci-defaults/99-jdcloud-ui > candidate/DEFAULT-UI.txt
-          cmp nss-files/etc/uci-defaults/99-jdcloud-ui candidate/DEFAULT-UI.txt
-          unsquashfs -cat "$RUNNER_TEMP/root.squashfs" usr/lib/lua/luci/i18n/base.vi.lmo > /dev/null
-          unsquashfs -cat "$RUNNER_TEMP/root.squashfs" etc/config/athena_led > candidate/DEFAULT-LED.txt
-          cmp nss-files/etc/config/athena_led candidate/DEFAULT-LED.txt
-          grep -qF "option SideStatusIndicator 'clock medal upload download'" candidate/DEFAULT-LED.txt
           unsquashfs -cat "$RUNNER_TEMP/root.squashfs" etc/apk/repositories.d/distfeeds.list > candidate/APK-REPOSITORIES.txt
           if grep -q 'nss_packages' candidate/APK-REPOSITORIES.txt; then
             echo "Invalid NSS APK repository in firmware"; exit 1
           fi
-          grep -qxF 'https://downloads.openwrt.org/releases/25.12.6/targets/qualcommax/ipq60xx/packages/packages.adb' candidate/APK-REPOSITORIES.txt
+          grep -qxF 'https://downloads.openwrt.org/releases/${{ needs.openwrt.outputs.version }}/targets/qualcommax/ipq60xx/packages/packages.adb' candidate/APK-REPOSITORIES.txt
           for feed in base luci packages routing telephony video; do
-            grep -qxF "https://downloads.openwrt.org/releases/25.12.6/packages/aarch64_cortex-a53/$feed/packages.adb" candidate/APK-REPOSITORIES.txt
+            grep -qxF "https://downloads.openwrt.org/releases/${{ needs.openwrt.outputs.version }}/packages/aarch64_cortex-a53/$feed/packages.adb" candidate/APK-REPOSITORIES.txt
           done
           unsquashfs -cat "$RUNNER_TEMP/root.squashfs" usr/sbin/athena-led > "$RUNNER_TEMP/athena-led"
           echo "9f9c2c678137384945f4b58a62f001845f1ae3f5d1abee8f2528c1e28d4c0e4f  $RUNNER_TEMP/athena-led" | sha256sum -c -
@@ -278,7 +290,6 @@ jobs:
           if [ "${{ matrix.variant }}" = nss ]; then
             git -C official/feeds/nss_packages rev-parse HEAD > candidate/nss-packages-commit.txt
           fi
-          git -C official/package/custom/luci-theme-argon rev-parse HEAD > candidate/argon-commit.txt
           git -C athena-reference rev-parse HEAD > candidate/athena-commit.txt
           cp config/jdcloud-re-cs-02-common.config candidate/
           cp "config/jdcloud-re-cs-02-${{ matrix.variant }}.config" candidate/
@@ -293,28 +304,20 @@ jobs:
           cmp candidate/METADATA.json candidate/FACTORY-METADATA.json
           python3 scripts/check-factory.py "$image" "$factory" | tee candidate/FACTORY-CHECK.json
           cp "$factory" candidate/
-          unsquashfs -cat "$RUNNER_TEMP/root.squashfs" etc/config/wireless > candidate/DEFAULT-WIRELESS.txt
-          cmp files/etc/config/wireless candidate/DEFAULT-WIRELESS.txt
-          unsquashfs -cat "$RUNNER_TEMP/root.squashfs" etc/uci-defaults/99-jdcloud-lan > candidate/DEFAULT-LAN.txt
-          cmp files/etc/uci-defaults/99-jdcloud-lan candidate/DEFAULT-LAN.txt
           for kind in sysupgrade factory; do
             mv "candidate/$(basename "${images[0]}" | sed "s/sysupgrade.bin/$kind.bin/")" \
-              "candidate/openwrt-25.12.6-jdcloud-re-cs-02-${{ matrix.variant }}-test5-$kind.bin"
+              "candidate/openwrt-${{ needs.openwrt.outputs.version }}-jdcloud-re-cs-02-${{ matrix.variant }}-$kind.bin"
           done
           (cd candidate && sha256sum *.bin) > candidate/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: re-cs-02-openwrt-25.12.6-${{ matrix.variant }}-test5
+          name: re-cs-02-openwrt-${{ needs.openwrt.outputs.version }}-${{ matrix.variant }}
           path: candidate/
           if-no-files-found: error
-
-
-
-
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: re-cs-02-${{ matrix.variant }}-test5-diagnostics
+          name: re-cs-02-${{ matrix.variant }}-diagnostics
           path: |
             candidate/*.json
             candidate/*.txt
@@ -324,8 +327,6 @@ jobs:
             ${{ runner.temp }}/ccache-stats.txt
           include-hidden-files: true
           if-no-files-found: warn
-
-
       - name: Build and cache summary
         if: always()
         env:
@@ -338,12 +339,12 @@ jobs:
         run: |
           {
             echo "### Build $VARIANT"
-            echo "- Build sạch: $CLEAN_BUILD"
-            echo "- Nguồn tải về có cache: $([ -n "$DOWNLOADS_RESTORED" ] && echo có || echo không)"
-            echo "- Ccache có dữ liệu cũ: $([ -n "$CCACHE_RESTORED" ] && echo có || echo không)"
-            echo "- Toolchain khớp khóa: ${TOOLCHAIN_HIT:-false}"
-            echo "- Thời gian bước biên dịch: ${BUILD_SECONDS:-chưa chạy} giây"
-            echo "- Tổng thời gian job đến bước báo cáo: $(( $(date +%s) - JOB_STARTED )) giây"
+            echo "- Clean build: $CLEAN_BUILD"
+            echo "- Downloaded sources cached: $([ -n "$DOWNLOADS_RESTORED" ] && echo yes || echo no)"
+            echo "- Previous ccache data: $([ -n "$CCACHE_RESTORED" ] && echo yes || echo no)"
+            echo "- Toolchain cache hit: ${TOOLCHAIN_HIT:-false}"
+            echo "- Compile step: ${BUILD_SECONDS:-not run} seconds"
+            echo "- Job time up to this report: $(( $(date +%s) - JOB_STARTED )) seconds"
             if [ -f "$RUNNER_TEMP/ccache-stats.txt" ]; then
               echo
               echo '```text'
@@ -351,3 +352,44 @@ jobs:
               echo '```'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Publish release
+    needs: [openwrt, emmc-candidate]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.openwrt.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: re-cs-02-openwrt-*
+          path: downloaded
+      - name: Assemble release assets
+        run: |
+          set -euo pipefail
+          mkdir assets
+          for variant in standard nss; do
+            image="$(find downloaded -name "openwrt-*-jdcloud-re-cs-02-$variant-sysupgrade.bin")"
+            [ -n "$image" ] || continue
+            dir="$(dirname "$image")"
+            (cd "$dir" && sha256sum -c SHA256SUMS)
+            cp "$dir"/*.bin assets/
+            (cd "$dir" && zip -qr "$GITHUB_WORKSPACE/assets/build-info-$variant.zip" . -x '*.bin')
+          done
+          (cd assets && sha256sum -- * > SHA256SUMS)
+      - name: Publish
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --draft --prerelease \
+              --title "JDCloud OpenWrt ${{ needs.openwrt.outputs.tag }}" --notes-file RELEASE-NOTES.md
+          fi
+          gh release upload "$TAG" assets/* --clobber
+          gh release edit "$TAG" --draft=false

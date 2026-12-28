@@ -1,40 +1,44 @@
-# OpenWrt cho JDCloud AX6600
-Dành cho **RE-CS-02**, eMMC, nền **OpenWrt 25.12.6**.
+# OpenWrt for JDCloud AX6600
 
-## Tải firmware
+For the **RE-CS-02**, eMMC. The source uses **OpenWrt 25.12.7**, which has not been tested on a router yet.
 
-[Tải R5 — Standard và NSS](https://github.com/adfyzghxzy/AX6600-JDCloudOpenWrt-Build/releases/tag/v25.12.6-jdcloud-r5)
+## Download
 
-| Bản | Nội dung |
+[All releases](https://github.com/iwinstar/AX6600-JDCloudOpenWrt-Build/releases). New builds are published as pre-releases.
+
+| Variant | Contents |
 |---|---|
-| **Standard** | Không tăng tốc luồng NSS/ECM; phù hợp dùng modem USB |
-| **NSS** | Thêm Qualcomm NSS/ECM; WWAN USB chưa được xác nhận offload |
-| **R1 cũ** | Bản Standard nền ban đầu |
+| **Standard** | No NSS/ECM flow acceleration; general use |
+| **NSS** | Adds Qualcomm NSS/ECM |
 
-R5 có Argon, tiếng Việt, terminal web, LED Athena và bộ USB QMI/MBIM.
-[Xem thay đổi và tình trạng kiểm tra](RELEASE-NOTES.md).
+The firmware has the Athena LED screen and base USB drivers. It has no web terminal or USB modem support.
+The older [R5 release](https://github.com/iwinstar/AX6600-JDCloudOpenWrt-Build/releases/tag/v25.12.6-jdcloud-r5) (25.12.6) still includes both.
+[Changes and test status](RELEASE-NOTES.md).
 
 ## Flash
 
-Qua LuCI chọn file `*-sysupgrade.bin` đúng biến thể. Bỏ **Keep settings** để nhận toàn bộ mặc định mới.
-LAN: `192.168.10.1`. WiFi: `JDCloud`, mật khẩu: `14789632`. Đổi mật khẩu sau khi cài.
-Kiểm tra `SHA256SUMS`; không Force upgrade. Factory chưa được kiểm chứng flash qua U-Boot mod.
+Upload the matching `*-sysupgrade.bin` in LuCI. Untick **Keep settings** to get all new defaults.
+Firmware defaults apply: LAN `192.168.1.1`, Wi-Fi off, no root password. Connect by cable and set a password first.
+The Athena LED screen is off until enabled in LuCI.
+Check `SHA256SUMS`; do not Force upgrade. Factory images have not been verified with the modded U-Boot.
 
-## Tự build
+## Build your own
 
-[Actions → Standard/NSS → Run workflow](https://github.com/adfyzghxzy/AX6600-JDCloudOpenWrt-Build/actions/workflows/nss-test.yml):
-chọn `standard`, `nss` hoặc `both`. Để **Build sạch** tắt để dùng cache.
+[Actions → Build and release → Run workflow](https://github.com/iwinstar/AX6600-JDCloudOpenWrt-Build/actions/workflows/nss-test.yml):
+choose `standard`, `nss` or `both`. Leave **Clean build** off to use the cache.
+A successful run on `main` publishes a pre-release. Pushes to `main` that change the build inputs also do this.
 
-| File | Chỉnh gì? |
+| File | What it controls |
 |---|---|
-| [common.config](config/jdcloud-re-cs-02-common.config) | Package dùng chung |
-| [standard.config](config/jdcloud-re-cs-02-standard.config) | Riêng Standard |
-| [nss.config](config/jdcloud-re-cs-02-nss.config) | Riêng NSS |
+| [RELEASE-NOTES.md](RELEASE-NOTES.md) | Text of each GitHub release |
+| [common.config](config/jdcloud-re-cs-02-common.config) | Shared packages |
+| [standard.config](config/jdcloud-re-cs-02-standard.config) | Standard only |
+| [nss.config](config/jdcloud-re-cs-02-nss.config) | NSS only |
 
-`CONFIG_PACKAGE_ten-goi=y`: đưa vào firmware; `# CONFIG_PACKAGE_ten-goi is not set`: không chọn.
-Gói ngoài feed cần tích hợp nguồn và kiểm tra phụ thuộc trước khi build.
+`CONFIG_PACKAGE_name=y` includes a package; `# CONFIG_PACKAGE_name is not set` leaves it out.
+Packages outside the feeds need their source added and dependencies checked before building.
 
-## Tiếp tục với AI khác
+## Continuing with another AI
 
-Gửi link repo và yêu cầu đọc [AGENTS.md](AGENTS.md), config, workflow, ghi chú Release.
-Không cần quay lại cuộc chat cũ. Nêu rõ package muốn thêm và biến thể cần build.
+Share the repository link and ask it to read [AGENTS.md](AGENTS.md), the config, the workflow and the release notes.
+Say which packages you want and which variant to build.
