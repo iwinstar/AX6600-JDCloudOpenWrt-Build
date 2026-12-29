@@ -1,19 +1,18 @@
-# OpenWrt for JDCloud AX6600
+# OpenWrt for JDCloud RE-CS-02 (Athena AX6600)
 
-For the **RE-CS-02**, eMMC. The source uses **OpenWrt 25.12.7**, which has not been tested on a router yet.
+For the **RE-CS-02**, eMMC. The source uses **OpenWrt 25.12.7**.
 
 ## Download
 
-[All releases](https://github.com/iwinstar/AX6600-JDCloudOpenWrt-Build/releases). New builds are published as pre-releases.
+[All releases](https://github.com/iwinstar/jdcloud-openwrt-ci/releases). New builds are published as pre-releases.
 
 | Variant | Contents |
 |---|---|
-| **Standard** | No NSS/ECM flow acceleration; official kernel config, so official kmods can be installed |
-| **NSS** | Adds Qualcomm NSS/ECM |
+| **Standard** | For general use, official kmods can be installed |
+| **NSS** | Adds Qualcomm NSS/ECM acceleration, official kmods can **NOT** be installed |
 
-The firmware has HomeProxy (with sing-box), the Athena LED screen and base USB drivers. To use the free eMMC partition (`storage`), enable it in LuCI under System → Mount Points. It has no web terminal or USB modem support.
-The older [R5 release](https://github.com/iwinstar/AX6600-JDCloudOpenWrt-Build/releases/tag/v25.12.6-jdcloud-r5) (25.12.6) still includes both.
-[Changes and test status](RELEASE-NOTES.md).
+The firmware has HomeProxy (with sing-box), the Athena LED screen and base USB drivers. To use the free eMMC partition, enable it in LuCI under System → Mount Points.
+[Changes](RELEASE-NOTES.md).
 
 ## Flash
 
@@ -24,7 +23,7 @@ Check `SHA256SUMS`; do not Force upgrade. Factory images have not been verified 
 
 ## Build your own
 
-[Actions → Build and release → Run workflow](https://github.com/iwinstar/AX6600-JDCloudOpenWrt-Build/actions/workflows/openwrt.yml):
+[Actions → Build and release → Run workflow](https://github.com/iwinstar/jdcloud-openwrt-ci/actions/workflows/openwrt.yml):
 choose `standard`, `nss` or `both`. Leave **Clean build** off to use the cache.
 Runs are queued, one at a time. A successful run on `main` publishes a pre-release and replaces an existing release with the same tag. Pushes to `main` that change the build inputs also do this.
 
