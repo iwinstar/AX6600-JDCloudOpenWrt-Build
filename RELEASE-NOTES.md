@@ -12,6 +12,7 @@ eMMC only. Published automatically after build and image checks.
 - OpenWrt 25.12.6 → 25.12.7 (kernel 6.12.112 → 6.12.122), with lots of security fix.
 - Updated the LiBwrt NSS/hardware source and nss-packages. Athena LED is unchanged.
 - Added HomeProxy with the latest stable official sing-box binary. Proxy traffic handled by sing-box is not NSS accelerated.
+- Added block-mount with ext4 support, and ip-full. Enable mount points yourself in LuCI.
 - No custom default settings; the firmware defaults are used.
 - LuCI uses its stock theme and default language. Argon is removed.
 - Removed the web terminal and all USB modem support. Only base USB drivers remain.

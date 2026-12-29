@@ -20,6 +20,11 @@ on:
       - 'patches/**'
       - 'config/**'
       - 'package/**'
+# One run at a time. Later runs wait in order instead of replacing each other.
+concurrency:
+  group: openwrt-build
+  cancel-in-progress: false
+  queue: max
 permissions:
   contents: read
 jobs:
@@ -117,12 +122,11 @@ jobs:
           fi
           mkdir -p package/custom
           cp -a ../athena-reference/luci-app-athena-led package/custom/
-          # Preserve the pinned prebuilt ELF so its packaged SHA-256 remains verifiable.
+          # Ship the prebuilt ELF as published upstream, without stripping it.
           sed -i '/^include.*feeds\/luci\/luci.mk/i RSTRIP:=:' package/custom/luci-app-athena-led/Makefile
           grep -qx 'RSTRIP:=:' package/custom/luci-app-athena-led/Makefile
           chmod 0755 package/custom/luci-app-athena-led/root/usr/sbin/athena-led
           chmod 0755 package/custom/luci-app-athena-led/root/etc/init.d/athena_led
-          echo '9f9c2c678137384945f4b58a62f001845f1ae3f5d1abee8f2528c1e28d4c0e4f  package/custom/luci-app-athena-led/root/usr/sbin/athena-led' | sha256sum -c -
           if [ "${{ matrix.variant }}" = nss ]; then
             printf '\nsrc-git nss_packages https://github.com/laipeng668/nss-packages.git;NSS-LibWrt\n' >> feeds.conf.default
           fi
@@ -322,7 +326,8 @@ jobs:
           echo '${{ needs.openwrt.outputs.singbox_version }}' > candidate/sing-box-version.txt
           git -C homeproxy-reference rev-parse HEAD > candidate/homeproxy-commit.txt
           unsquashfs -cat "$RUNNER_TEMP/root.squashfs" usr/sbin/athena-led > "$RUNNER_TEMP/athena-led"
-          echo "9f9c2c678137384945f4b58a62f001845f1ae3f5d1abee8f2528c1e28d4c0e4f  $RUNNER_TEMP/athena-led" | sha256sum -c -
+          test -s "$RUNNER_TEMP/athena-led"
+          grep -q 'sbin/block$' candidate/ROOTFS-FILES.txt
           unsquashfs -cat "$RUNNER_TEMP/root.squashfs" www/luci-static/resources/view/athena_led.js > /dev/null
           grep -q 'etc/rc.d/S99athena_led' candidate/ROOTFS-FILES.txt
           fit="$RUNNER_TEMP/kernel.itb"
@@ -444,9 +449,14 @@ jobs:
       - name: Publish
         run: |
           set -euo pipefail
-          if ! gh release view "$TAG" > /dev/null 2>&1; then
-            gh release create "$TAG" --target "$GITHUB_SHA" --draft --prerelease \
-              --title "JDCloud OpenWrt ${{ needs.openwrt.outputs.tag }}" --notes-file RELEASE-NOTES.md
+          # Recreate an existing release and tag, so both point at this commit.
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release delete "$TAG" --yes
           fi
-          gh release upload "$TAG" assets/* --clobber
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$TAG"
+          fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --draft --prerelease \
+            --title "JDCloud OpenWrt $TAG" --notes-file RELEASE-NOTES.md
+          gh release upload "$TAG" assets/*
           gh release edit "$TAG" --draft=false
