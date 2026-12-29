@@ -8,7 +8,7 @@ For the **RE-CS-02**, eMMC. The source uses **OpenWrt 25.12.7**, which has not b
 
 | Variant | Contents |
 |---|---|
-| **Standard** | No NSS/ECM flow acceleration; general use |
+| **Standard** | No NSS/ECM flow acceleration; official kernel config, so official kmods can be installed |
 | **NSS** | Adds Qualcomm NSS/ECM |
 
 The firmware has HomeProxy (with sing-box), the Athena LED screen and base USB drivers. It has no web terminal or USB modem support.
@@ -24,7 +24,7 @@ Check `SHA256SUMS`; do not Force upgrade. Factory images have not been verified 
 
 ## Build your own
 
-[Actions → Build and release → Run workflow](https://github.com/iwinstar/AX6600-JDCloudOpenWrt-Build/actions/workflows/nss-test.yml):
+[Actions → Build and release → Run workflow](https://github.com/iwinstar/AX6600-JDCloudOpenWrt-Build/actions/workflows/openwrt.yml):
 choose `standard`, `nss` or `both`. Leave **Clean build** off to use the cache.
 A successful run on `main` publishes a pre-release. Pushes to `main` that change the build inputs also do this.
 
@@ -35,6 +35,7 @@ A successful run on `main` publishes a pre-release. Pushes to `main` that change
 | [standard.config](config/jdcloud-re-cs-02-standard.config) | Standard only |
 | [nss.config](config/jdcloud-re-cs-02-nss.config) | NSS only |
 
+Standard starts from the official `config.buildinfo` of the release, then adds these files. It builds all kernel modules, so it takes much longer than NSS.
 `CONFIG_PACKAGE_name=y` includes a package; `# CONFIG_PACKAGE_name is not set` leaves it out.
 Packages outside the feeds need their source added and dependencies checked before building.
 

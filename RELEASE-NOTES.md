@@ -7,6 +7,7 @@ eMMC only. Published automatically after build and image checks.
 
 ### OpenWrt 25.12.7, Standard and NSS
 
+- Standard is built with the official kernel config. `apk add kmod-...` can use the official OpenWrt feed. This does not apply to NSS.
 - Added the NSS variant: NSS 11.4 firmware, ECM, Wi-Fi offload, bridge/VLAN/PPPoE.
 - OpenWrt 25.12.6 → 25.12.7 (kernel 6.12.112 → 6.12.122), with lots of security fix.
 - Updated the LiBwrt NSS/hardware source and nss-packages. Athena LED is unchanged.

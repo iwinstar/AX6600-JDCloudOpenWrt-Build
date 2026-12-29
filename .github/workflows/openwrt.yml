@@ -68,7 +68,8 @@ jobs:
       matrix:
         variant: ${{ fromJSON(github.event_name != 'workflow_dispatch' && '["standard","nss"]' || inputs.variant == 'standard' && '["standard"]' || inputs.variant == 'nss' && '["nss"]' || '["standard","nss"]') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    # Standard builds every official kernel module, so it needs more time.
+    timeout-minutes: 360
     env:
       CCACHE_DIR: ${{ github.workspace }}/official/.ccache
       CCACHE_MAXSIZE: 1G
@@ -98,6 +99,9 @@ jobs:
         with:
           repository: immortalwrt/homeproxy
           path: homeproxy-reference
+      - name: Free disk space
+        if: matrix.variant == 'standard'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - name: Install OpenWrt build dependencies
         run: |
           sudo apt-get update
@@ -139,8 +143,20 @@ jobs:
           sed -i 's/@VERSION@/${{ needs.openwrt.outputs.singbox_version }}/; s/@HASH@/${{ needs.openwrt.outputs.singbox_hash }}/' package/custom/sing-box/Makefile
           mkdir package/custom/luci-app-homeproxy
           cp -a ../homeproxy-reference/{Makefile,htdocs,po,root} package/custom/luci-app-homeproxy/
+          : > .config
+          if [ "${{ matrix.variant }}" = standard ]; then
+            # Start from the official buildbot config, so the kernel config (vermagic)
+            # matches and kmods from downloads.openwrt.org can be installed.
+            # Drop other devices, the package selection and the SDK/ImageBuilder outputs.
+            curl -fsSL --retry 5 -o "$RUNNER_TEMP/config.buildinfo" \
+              'https://downloads.openwrt.org/releases/${{ needs.openwrt.outputs.version }}/targets/qualcommax/ipq60xx/config.buildinfo'
+            grep -vE '_DEVICE_|CONFIG_PACKAGE_|CONFIG_(TARGET_MULTI_PROFILE|TARGET_ALL_PROFILES|TARGET_PER_DEVICE_ROOTFS|ALL_NONSHARED|IB|SDK|SDK_LLVM_BPF|MAKE_TOOLCHAIN|JSON_CYCLONEDX_SBOM|COLLECT_KERNEL_DEBUG|AUTOREMOVE)\b' \
+              "$RUNNER_TEMP/config.buildinfo" > .config
+            grep -qx 'CONFIG_ALL_KMODS=y' .config
+            grep -qx 'CONFIG_BUILDBOT=y' .config
+          fi
           cat ../config/jdcloud-re-cs-02-common.config \
-            "../config/jdcloud-re-cs-02-${{ matrix.variant }}.config" > .config
+            "../config/jdcloud-re-cs-02-${{ matrix.variant }}.config" >> .config
           cp .config .config.requested
           make defconfig 2>&1 | tee "$RUNNER_TEMP/openwrt-config.log"
           if grep -q 'recursive dependency detected' "$RUNNER_TEMP/openwrt-config.log"; then exit 1; fi
@@ -193,7 +209,8 @@ jobs:
           start=$(date +%s)
           if [ -x staging_dir/host/bin/ccache ]; then staging_dir/host/bin/ccache -z; fi
           status=0
-          make -j"$(nproc)" V=s > "$RUNNER_TEMP/openwrt-build.log" 2>&1 || status=$?
+          # Modules that are only built, not installed (=m), may fail without stopping the build.
+          make -j"$(nproc)" V=s IGNORE_ERRORS=m > "$RUNNER_TEMP/openwrt-build.log" 2>&1 || status=$?
           echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
           if [ -x staging_dir/host/bin/ccache ]; then
             staging_dir/host/bin/ccache -s | tee "$RUNNER_TEMP/ccache-stats.txt"
@@ -283,6 +300,15 @@ jobs:
             test -z "$(find "$rootdir/lib/modules" -name ecm.ko)"
           fi
           unsquashfs -cat "$RUNNER_TEMP/root.squashfs" etc/apk/repositories.d/distfeeds.list > candidate/APK-REPOSITORIES.txt
+          if [ "${{ matrix.variant }}" = standard ]; then
+            vermagic=(official/build_dir/target-*/linux-qualcommax_ipq60xx/linux-6.12.*/.vermagic)
+            test "${#vermagic[@]}" -eq 1
+            cp "${vermagic[0]}" candidate/vermagic.txt
+            # The official kmods feed for this exact kernel must exist.
+            kmods="$(grep '/targets/qualcommax/ipq60xx/kmods/' candidate/APK-REPOSITORIES.txt)"
+            grep -qF -- "-$(cat candidate/vermagic.txt)/packages.adb" <<< "$kmods"
+            curl -fsSLI --retry 5 "$kmods" > /dev/null || { echo "Vermagic differs from the official build: $kmods"; exit 1; }
+          fi
           if grep -q 'nss_packages' candidate/APK-REPOSITORIES.txt; then
             echo "Invalid NSS APK repository in firmware"; exit 1
           fi
